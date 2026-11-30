@@ -201,7 +201,7 @@ At the login, the server also requests `offline_access`. The provider then keeps
 3. When the provider can't be reached (or answers with an error), the session stays, and the server checks again after the interval. A provider outage doesn't sign everyone out.
 4. When the application's own session ends (sign-out, or its time limits), the server revokes the refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)), so the provider's list of sessions stays accurate.
 
-Concurrent requests share one check. The refresh token is a secret: it is not sent to the browser, not logged, and not in backups of the database.
+Concurrent requests share one check. The refresh token stays on the server: never sent to the browser, never logged. It is only usable together with the client secret (a confidential client), and at most as long as the provider's offline session (by default 24 hours). Encrypt it at rest with the server's secret when the database can leak separately from that secret (e.g. a database server, or database dumps).
 
 **At the provider,** the offline session of the application's client needs limits at least as long as the application's own (30 minutes idle, 24 hours at most by default; in Keycloak: the client's **Client Offline Session Idle** and **Max**), or the provider ends sessions that are still valid. The application's own limits stay in charge of how long a session lasts; the provider's are an outer bound.
 

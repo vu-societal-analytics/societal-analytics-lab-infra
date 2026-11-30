@@ -56,6 +56,32 @@ Last reviewed: November 2026.
 
 **Dropped: a realm per app (or group of apps), each using `idp` as its identity provider** (realm-to-realm brokering). That is the pattern for multi-tenancy, or for apps that need their own local users or very different login rules. For us it would mean a linked copy of every person in every realm (and deleting an account in all of them), two Keycloak sessions per login, much more configuration, and a list of sessions per realm, which doesn't make the sessions any more visible than the session check does.
 
+### Names from the provider, for display only
+
+**Chosen:** our software requests the scope `profile` and stores the name (`name`), updated at every login and session check. It is only shown, never used for access, and may be empty (then the email address is shown).
+
+**Why:** admins need to recognize people, also after someone changed to a less recognizable email address. The name is a standard OIDC claim that nearly every provider supports; the cost is one more line on the consent screen ("see your name").
+
+**Dropped:** asking only for `openid email` (the earlier choice, to ask users for as little as possible), with names typed in by admins: more work, and names that go stale.
+
+### One kind of API key for every client other than the browser
+
+**Chosen:** scripts (R, Python) and AI assistants (MCP) get the same kind of [API key](../auth.md#api-keys), managed by the application on one sessions page, with a limited scope (assistants only get the assistant scopes) and a lifetime chosen by the application. An assistant gets its key through an OAuth flow, with step-up, instead of the user copying it.
+
+**Why:** one thing for users to understand and revoke, and one thing for admins to revoke when locking someone out.
+
+**Dropped:**
+
+* **Separate OAuth tokens for assistants** (short access tokens and rotating refresh tokens, in tables of their own): a second kind of credential with its own list, for little extra safety.
+* **Refresh tokens** for API keys: a key simply expires. If keys need hardening later, DPoP (binding a key to the client's private key) protects against a stolen key without a refresh endpoint.
+* **API keys from the OIDC provider** (e.g. OAuth's device flow): not supported uniformly by providers, and every provider would need its own setup for our APIs.
+
+### Only the current email address counts
+
+**Chosen:** everything that depends on an email address (invitations, email domains, access where the address is the key) uses the user's current, verified address; previous addresses don't count.
+
+**Why:** one simple rule. Old addresses can be reassigned to someone else, and keeping track of them adds complexity for little gain.
+
 ### `email_verified` and `has_mfa` in the user table
 
 **Chosen:** the user table records `email_verified` (what the provider sent at the last login: `true`, otherwise `false`; `NULL` for shadow users) next to `has_mfa`. The admin page warns about users with roles and an unverified address; `has_mfa` is shown without a warning, because 2FA is only needed for sensitive actions.
@@ -108,7 +134,7 @@ The cost: lab members have two accounts. `lab` as a login option of `idp` solves
 
 **Why:** students and collaborators sign up themselves when a project gives them access, instead of waiting for an admin. The client policy prevents mistakes, not misuse: admins are trusted.
 
-**Servers get the email address and the 2FA signal** (and the account ID and login time), and the name only if they ask for it (the scope `profile`), not roles. Our software only uses the email address and the 2FA signal, so it requests `openid email`; other services (which often request `profile`) work too. The consent screen says it in words everyone understands: "see your email address; see whether you signed in with two-factor authentication", plus "see your name" for services that ask for it. Keycloak refuses a request for a scope it doesn't offer (e.g. `roles`), so only these are offered.
+**Servers get the email address and the 2FA signal** (and the account ID and login time), and the name when they ask for it (the scope `profile`), not roles. Our software requests `openid email profile`: it shows names, so people can recognize each other (see [Names from the provider](#names-from-the-provider-for-display-only)). The consent screen says it in words everyone understands: "see your email address; see whether you signed in with two-factor authentication", plus "see your name" for services that ask for it. Keycloak refuses a request for a scope it doesn't offer (e.g. `roles`), so only these are offered.
 
 **Dropped:**
 

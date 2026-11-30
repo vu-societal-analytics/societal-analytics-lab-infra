@@ -106,10 +106,15 @@ AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION=true
 
 ## API keys
 
-Our software also supports direct API access via API keys. These are application-managed tokens that are decoupled from the OIDC provider.
+Every client other than the browser accesses the backend with an API key: scripts (R, Python) and AI assistants (through MCP). It is one kind of key, managed by the application, not by the OIDC provider, so users manage the keys for R and for an assistant in the same way.
 
-* API keys can only be created and changed by the main web client, in a session that passed step-up authentication.
-* API keys always have a limited scope.
+* **Created with step-up:** only in a session that passed step-up authentication. A user creates a key for a script in the web client. An assistant gets one through an OAuth flow: it sends the user to the server's consent page, the user signs in (as usual, with step-up) and approves, and the assistant receives an API key.
+* **Limited scope:** a key always has a limited scope. Keys for assistants only get scopes from a separate group of assistant (MCP) scopes.
+* **Lifetime:** the application's choice. No refresh tokens: when a key expires, the user creates a new one, or connects the assistant again.
+* **Managed on the sessions page:** users see their keys there (what for, when created, last used) and revoke them. Admins can revoke all keys of a user.
+* **Not ended by the provider:** disabling a user at the provider doesn't revoke their keys (see [Locking someone out](#sessions-and-signing-out)).
+
+**Later:** DPoP ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) as an optional binding per key, once clients support it: the client signs every request with its own private key, so a stolen copy of the key is useless.
 
 ## Server hardening warnings
 
@@ -138,12 +143,13 @@ All software developed by the Societal Analytics Lab follows these rules, to ens
 | --- | --- |
 | Same origin | The server and web client are always hosted on the same domain. |
 | Server-side OIDC flow | The server initiates and completes the OIDC flow with the trusted provider (`OIDC_HOST`), and sets a signed, http-only session cookie. |
-| Scopes | The server requests the scopes `openid email`, plus `offline_access` for [the session check](#the-session-check), nothing more. It uses `sub`, `email`, `email_verified`, the 2FA signal and `auth_time`, and no name, so users aren't asked to share more than needed. |
+| Scopes | The server requests the scopes `openid email profile`, plus `offline_access` for [the session check](#the-session-check), nothing more. It uses `sub`, `email`, `email_verified`, the name (`name`, for display only), the 2FA signal and `auth_time`. |
 | One session per application | When AmCAT and AnnoTinder are hosted together, each application has its own session. They can share one OIDC client (the same client ID and client secret), so that users consent once per host (see [One client per host](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-providers.md#one-client-per-host)). The second login completes without user interaction, while the user is still signed in at the provider. |
 | Own session, checked with the provider | The application keeps its own session (30 minutes idle, 24 hours at most, configurable), independent of the provider's sign-in session, and checks it with the provider every 5 minutes while it is used. Signing out ends it, its offline session, and the provider's sign-in session (see [Sessions and signing out](#sessions-and-signing-out)). |
 | Account settings | While someone is signed in, the server shows an **Account settings** link to `OIDC_ACCOUNT_URL`, and links to it where a second factor or a verified email address is needed (see [Account settings](#account-settings)). |
 | Authorization on the server | The server decides what users may do, not the OIDC provider (see [Authorization](#authorization)). |
-| API keys for other clients | Other clients (e.g. R or Python) can only access the backend via [API keys](#api-keys). |
+| API keys for other clients | Every other client (R, Python, AI assistants through MCP) accesses the backend with the same kind of [API key](#api-keys). |
+| One sessions page | Users see their browser sessions and API keys on one page, and end or revoke them there (see [Sessions and signing out](#sessions-and-signing-out)). |
 | Email verification | The server checks the `email_verified` claim, unless `AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION` is set (see [Weaker security](#weaker-security-teaching-and-low-sensitivity-servers)). |
 | 2FA and step-up | The server checks `OIDC_MFA_CLAIM` and `auth_time` for sensitive actions, and performs step-up authentication if needed (see [Two-factor authentication](#two-factor-authentication-2fa)). `AUTH_INSECURE_DISABLE_2FA` drops the `OIDC_MFA_CLAIM` check, not the step-up. |
 
@@ -168,6 +174,8 @@ But it must not be invisible to the provider either: users and admins end sessio
 
 An application whose use requires more may set more, and documents why: e.g. a notebook server that computes for hours while the user does nothing.
 
+**One sessions page:** the application shows the user's browser sessions and [API keys](#api-keys) on one page, with what each is (browser, script, assistant), when it was created and last used, and lets them end or revoke each one. Users can also see and end their browser sessions at the provider (in Keycloak: Device activity), through the session check.
+
 **Continuing a task without a session:** an application may let one specific task continue without a login session, when the login was only needed to start it: e.g. continuing a coding job in AnnoTinder on the device where it was opened. That permission must be limited to that one task (and preferably that device), and grant nothing else. There is no general "remember me": that is what the short sessions are for.
 
 **Signing out** in an application:
@@ -177,17 +185,18 @@ An application whose use requires more may set more, and documents why: e.g. a n
 
 **Other applications are not affected** by a sign-out: their own sessions (and offline sessions) continue. Applications don't depend on each other's sign-out, and OIDC's back-channel logout (the provider telling every application to end its session at every sign-out) is not used: it would make them dependent again. The session check only follows sessions that were ended deliberately at the provider.
 
-**Locking someone out** (e.g. a compromised account): **disable them at the provider**: they can't sign in again anywhere, and applications with the session check end their open sessions within 5 minutes. Block them in the applications too where it matters (e.g. remove their role). In Keycloak:
+**Locking someone out** (e.g. a compromised account): **disable them at the provider**: they can't sign in again anywhere, and applications with the session check end their open sessions within 5 minutes. Block them in the applications too where it matters (e.g. remove their role), and revoke their [API keys](#api-keys) there: the provider can't. In Keycloak:
 
-* Disabling the user, deleting a session on the user's **Sessions** tab, or **Sign out all active sessions** for the realm ends offline sessions.
+* Disabling the user, an admin's **Sign out** on the user's page, deleting a session on the user's **Sessions** tab, or **Sign out all active sessions** for the realm ends offline sessions.
 * So does the user, in the account console: **Device activity** (one device, or all devices), or changing the password with **Sign out from other devices**.
-* An admin's **Sign out** on the user's page, and a new password set by an admin, only end the sign-in sessions, not the offline sessions.
+* A new password set by an admin doesn't: sign the user out as well.
+* A sign-out in an application doesn't either: it only ends the provider's sign-in session (see above).
 
 ### The session check
 
 At the login, the server also requests `offline_access`. The provider then keeps an **offline session** for that login: a session of this application alone, which survives the end of the sign-in session and a sign-out in another application, and which the provider lists with the user's sessions (in Keycloak: the user's Device activity, and the Sessions tab for admins). The server keeps the refresh token with its session, on the server only.
 
-1. While the session is used, the server refreshes the token at most every `OIDC_SESSION_CHECK_INTERVAL` (5 minutes), and keeps the new refresh token.
+1. While the session is used, the server refreshes the token at most every `OIDC_SESSION_CHECK_INTERVAL` (5 minutes), and keeps the new refresh token. It also takes the current email address, its verification and the name from the new ID token (e.g. after the user changed their address in the account settings).
 2. When the provider refuses (`invalid_grant`), the session was ended at the provider: the server ends its own session. So a session ended at the provider ends in the application within 5 minutes of its next use.
 3. When the provider can't be reached (or answers with an error), the session stays, and the server checks again after the interval. A provider outage doesn't sign everyone out.
 4. When the application's own session ends (sign-out, or its time limits), the server revokes the refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)), so the provider's list of sessions stays accurate.
@@ -219,7 +228,9 @@ Authorization is based on roles. A role can be given to a specific user (IBAC), 
 
 IBAC is the primary mode of authorization: roles are given to registered users.
 
-**The identity is `iss` + `sub`, not the email address.** An email address is not a unique identifier, because it can change over time: users can change email addresses, and old email addresses can be reassigned. We *do* use the email address as a human readable way to assign roles (e.g. giving a colleague access to a project in AmCAT). This is safe, because the role is not assigned to the email address itself, but to the user (`iss` + `sub`) that **currently** owns it. Changing email addresses is the responsibility of the OIDC provider: when the email for an identity has changed, the server updates the user table.
+**The identity is `iss` + `sub`, not the email address.** An email address is not a unique identifier, because it can change over time: users can change email addresses, and old email addresses can be reassigned. We *do* use the email address as a human readable way to assign roles (e.g. giving a colleague access to a project in AmCAT). This is safe, because the role is not assigned to the email address itself, but to the user (`iss` + `sub`) that **currently** owns it. Changing email addresses is the responsibility of the OIDC provider: when the email for an identity has changed, the server updates the user table at the next login or session check.
+
+**Only the current address counts.** Everything that depends on an email address uses the user's current, verified address: claiming roles given to an address (JIT), email domains (ABAC), and access where the address itself is the key (e.g. AnnoTinder jobs with email addresses in the unit data). Previous addresses don't count: someone invited under another address asks for an invitation to their current one, or uses a second account. Roles that were already claimed stay, because they belong to the user (`iss` + `sub`), not to the address.
 
 Any user that signs in is registered, optionally with a form that collects additional information. We use this for security logs and rate limiting, which is legitimate under GDPR. Email addresses add some accountability, especially when roles require an email domain.
 
@@ -228,8 +239,9 @@ Any user that signs in is registered, optionally with a form that collects addit
 | Column | Description |
 | --- | --- |
 | `id` | Unique user ID. |
-| `email` | Email address of the user, from the most recent login. |
-| `email_verified` | Whether the provider confirmed the email address at the most recent login: `true` only if it sent `email_verified: true`, otherwise `false`. `NULL` for shadow users. Without `AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION`, only users with `true` can log in. |
+| `email` | Email address of the user, from the most recent login or [session check](#the-session-check). |
+| `name` | The user's name from the provider (`name`, scope `profile`), from the most recent login or session check. For display only, never for authorization: users choose it themselves, and it can be empty (the server then shows the email address). |
+| `email_verified` | Whether the provider confirmed the email address at the most recent login or session check: `true` only if it sent `email_verified: true`, otherwise `false`. `NULL` for shadow users. Without `AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION`, only users with `true` can log in. |
 | `has_mfa` | Whether the most recent login contained the 2FA signal (`OIDC_MFA_CLAIM`). Shown on the admin page, without a warning: 2FA is only needed for sensitive actions. |
 | `registered_at` | When the user first signed in. `NULL` for shadow users until the account is claimed (see [JIT account claiming](#jit-account-claiming)). |
 | `last_login_at` | When the user last signed in. |

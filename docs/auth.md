@@ -31,7 +31,7 @@ By default, the provider must meet the first three requirements, and should meet
 | Requirement | What the provider must do |
 | --- | --- |
 | **Email verification** | Return `"email_verified": true` in the ID token. Our software uses email addresses to assign roles (see [Authorization](#authorization)). |
-| **2FA with a usable signal** | Support 2FA, and signal in the ID token that it was used. Providers do this differently (`amr` containing `mfa`, or a specific `acr` value), so the claim is configured with `OIDC_MFA_CLAIM`. See [Provider support for MFA signals](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-2fa.md#provider-support-for-mfa-signals). |
+| **2FA with a usable signal** | Support 2FA that users **set up themselves** on the provider's account page (`OIDC_ACCOUNT_URL`), and signal in the ID token that it was used. Providers do this differently (`amr` containing `mfa`, or a specific `acr` value), so the claim is configured with `OIDC_MFA_CLAIM`. See [Provider support for MFA signals](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-2fa.md#provider-support-for-mfa-signals). |
 | **Step-up** | Honour the `max_age` parameter (re-authenticate if the last login is older than N seconds), and return `auth_time` in the ID token. This one can't be turned off. |
 | **Session check** (should) | Issue a refresh token for the scope `offline_access` ([OIDC Core, section 11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess)), and refuse it (`invalid_grant`) once the session was ended at the provider: by the user (e.g. signing out a device), by an admin, or by disabling the user. Without it, set `OIDC_SESSION_CHECK=false` (see [The session check](#the-session-check)). Keycloak, ZITADEL, Authentik, Okta, Auth0 and Microsoft Entra ID support `offline_access`. |
 
@@ -44,6 +44,7 @@ By default, the provider must meet the first three requirements, and should meet
 | `OIDC_HOST` | yes | Issuer URL of the trusted OIDC provider. |
 | `OIDC_CLIENT_ID` | yes | Client ID registered at the provider. |
 | `OIDC_CLIENT_SECRET` | yes | Client secret registered at the provider. |
+| `OIDC_ACCOUNT_URL` | yes, unless `AUTH_INSECURE_DISABLE_2FA` | The provider's account page, where users change their password and set up their second factor (for Keycloak: `https://<host>/realms/<realm>/account`). Shown as an "Account settings" link (see [Account settings](#account-settings)). The server refuses to start without it, unless 2FA is turned off. |
 | `OIDC_MFA_CLAIM` | no | Which claim counts as 2FA: `amr:mfa` (default) or `acr:<value>`, e.g. `acr:http://test.surfconext.nl/assurance/loa2` for SURFconext. |
 | `AUTH_SESSION_IDLE`, `AUTH_SESSION_MAX` | no | The application's own session: seconds without activity, and seconds in total, before the user signs in again (see [Sessions and signing out](#sessions-and-signing-out)). Default: 1800 and 86400 (30 minutes, 24 hours). |
 | `OIDC_SESSION_CHECK` | no | `false` turns off [the session check](#the-session-check): no `offline_access`, and sessions continue when they are ended at the provider. Default: `true`. |
@@ -67,6 +68,12 @@ With `AUTH_INSECURE_DISABLE_2FA`, steps 1 to 3 only check `auth_time`: sensitive
 
 Account recovery (e.g. a lost phone) is the responsibility of the OIDC provider.
 
+### Account settings
+
+Users manage their account at the provider, never in our software: changing their password, setting up a second factor, signing out other devices. So the server always shows an **Account settings** link (to `OIDC_ACCOUNT_URL`) while someone is signed in, and links to it where it is needed: when a sensitive action needs a second factor the user hasn't set up yet, and when their email address isn't verified.
+
+Users must be able to set up their second factor themselves: a server that requires 2FA but can only say "contact a helpdesk to add one" is not usable. Hence the requirement above: without `OIDC_ACCOUNT_URL`, the server refuses to start, unless `AUTH_INSECURE_DISABLE_2FA` is set. Our software never builds its own account page: that would need admin rights at the provider, and passwords and second factors are the provider's job.
+
 ## Weaker security: teaching and low-sensitivity servers
 
 Two requirements can be turned off, each with its own setting. Both are deliberately named `INSECURE`: they make the server less secure, and must never be used for servers with sensitive research data. In `.env`:
@@ -82,6 +89,7 @@ AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION=true
 
 * Sensitive actions (e.g. creating API keys, changing roles) no longer require a second factor, but still require a recent login (step-up with `max_age` and `auth_time`).
 * The server still records whether a login used 2FA (`has_mfa`, with `OIDC_MFA_CLAIM`), so admins can see who uses it anyway.
+* `OIDC_ACCOUNT_URL` is optional: without it, there is no Account settings link.
 * Risk: anyone who gets hold of a user's password, or their email (to reset it), can perform that user's sensitive actions.
 
 **`AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION=true`**
@@ -133,6 +141,7 @@ All software developed by the Societal Analytics Lab follows these rules, to ens
 | Scopes | The server requests the scopes `openid email`, plus `offline_access` for [the session check](#the-session-check), nothing more. It uses `sub`, `email`, `email_verified`, the 2FA signal and `auth_time`, and no name, so users aren't asked to share more than needed. |
 | One session per application | When AmCAT and AnnoTinder are hosted together, each application has its own session. They can share one OIDC client (the same client ID and client secret), so that users consent once per host (see [One client per host](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-providers.md#one-client-per-host)). The second login completes without user interaction, while the user is still signed in at the provider. |
 | Own session, checked with the provider | The application keeps its own session (30 minutes idle, 24 hours at most, configurable), independent of the provider's sign-in session, and checks it with the provider every 5 minutes while it is used. Signing out ends it, its offline session, and the provider's sign-in session (see [Sessions and signing out](#sessions-and-signing-out)). |
+| Account settings | While someone is signed in, the server shows an **Account settings** link to `OIDC_ACCOUNT_URL`, and links to it where a second factor or a verified email address is needed (see [Account settings](#account-settings)). |
 | Authorization on the server | The server decides what users may do, not the OIDC provider (see [Authorization](#authorization)). |
 | API keys for other clients | Other clients (e.g. R or Python) can only access the backend via [API keys](#api-keys). |
 | Email verification | The server checks the `email_verified` claim, unless `AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION` is set (see [Weaker security](#weaker-security-teaching-and-low-sensitivity-servers)). |

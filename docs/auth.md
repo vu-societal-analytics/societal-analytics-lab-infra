@@ -26,13 +26,14 @@ Names and email addresses of users (e.g. students) are personal data, so any ser
 
 ## OIDC provider requirements
 
-By default, the provider must meet all three requirements. The first two can be turned off, for teaching and other servers without sensitive data (see [Weaker security](#weaker-security-teaching-and-low-sensitivity-servers)).
+By default, the provider must meet the first three requirements, and should meet the fourth. Email verification and 2FA can be turned off for teaching and other servers without sensitive data (see [Weaker security](#weaker-security-teaching-and-low-sensitivity-servers)); the session check can be turned off when the provider doesn't support it.
 
 | Requirement | What the provider must do |
 | --- | --- |
 | **Email verification** | Return `"email_verified": true` in the ID token. Our software uses email addresses to assign roles (see [Authorization](#authorization)). |
 | **2FA with a usable signal** | Support 2FA, and signal in the ID token that it was used. Providers do this differently (`amr` containing `mfa`, or a specific `acr` value), so the claim is configured with `OIDC_MFA_CLAIM`. See [Provider support for MFA signals](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-2fa.md#provider-support-for-mfa-signals). |
 | **Step-up** | Honour the `max_age` parameter (re-authenticate if the last login is older than N seconds), and return `auth_time` in the ID token. This one can't be turned off. |
+| **Session check** (should) | Issue a refresh token for the scope `offline_access` ([OIDC Core, section 11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess)), and refuse it (`invalid_grant`) once the session was ended at the provider: by the user (e.g. signing out a device), by an admin, or by disabling the user. Without it, set `OIDC_SESSION_CHECK=false` (see [The session check](#the-session-check)). Keycloak, ZITADEL, Authentik, Okta, Auth0 and Microsoft Entra ID support `offline_access`. |
 
 ## Configuration
 
@@ -45,6 +46,8 @@ By default, the provider must meet all three requirements. The first two can be 
 | `OIDC_CLIENT_SECRET` | yes | Client secret registered at the provider. |
 | `OIDC_MFA_CLAIM` | no | Which claim counts as 2FA: `amr:mfa` (default) or `acr:<value>`, e.g. `acr:http://test.surfconext.nl/assurance/loa2` for SURFconext. |
 | `AUTH_SESSION_IDLE`, `AUTH_SESSION_MAX` | no | The application's own session: seconds without activity, and seconds in total, before the user signs in again (see [Sessions and signing out](#sessions-and-signing-out)). Default: 1800 and 86400 (30 minutes, 24 hours). |
+| `OIDC_SESSION_CHECK` | no | `false` turns off [the session check](#the-session-check): no `offline_access`, and sessions continue when they are ended at the provider. Default: `true`. |
+| `OIDC_SESSION_CHECK_INTERVAL` | no | Seconds between session checks while a session is used. Default: 300 (5 minutes). |
 | `AUTH_STEP_UP_MAX_AGE`, `AUTH_STEP_UP_IDLE` | no | Sensitive actions: the maximum age in seconds of the last 2FA login, and the seconds since that login or the last sensitive action (see [Two-factor authentication](#two-factor-authentication-2fa)). Default: 3600 and 900 (1 hour, 15 minutes). |
 | `OIDC_PREVIOUS_HOST`, `OIDC_PREVIOUS_CLIENT_ID`, `OIDC_PREVIOUS_CLIENT_SECRET`, `OIDC_PREVIOUS_MFA_CLAIM` | no | The previous OIDC provider, only during a [migration](auth-migration.md#account-linking). |
 | `OIDC_PREVIOUS_UNTIL` | no | Date after which the previous provider is no longer accepted. |
@@ -111,6 +114,7 @@ The web client shows server admins a list of warnings for things that make the s
 | **Roles for unverified email addresses** | Users with roles whose provider did not confirm their email address (`email_verified` = `false`). Check that these are the right people. |
 | **No 2FA signal** | Recent logins did not contain the configured `OIDC_MFA_CLAIM`, so sensitive actions are blocked. Check the provider's 2FA settings and `OIDC_MFA_CLAIM`. (Not shown with `AUTH_INSECURE_DISABLE_2FA`.) |
 | **Migration not finished** | `OIDC_PREVIOUS_HOST` is still configured after `OIDC_PREVIOUS_UNTIL`. |
+| **No session check** | `OIDC_SESSION_CHECK` is `false`: a user who is disabled at the provider keeps their open sessions until these expire (at most `AUTH_SESSION_MAX`). |
 
 ## Development mode
 
@@ -126,9 +130,9 @@ All software developed by the Societal Analytics Lab follows these rules, to ens
 | --- | --- |
 | Same origin | The server and web client are always hosted on the same domain. |
 | Server-side OIDC flow | The server initiates and completes the OIDC flow with the trusted provider (`OIDC_HOST`), and sets a signed, http-only session cookie. |
-| Scopes | The server requests the scopes `openid email`, nothing more. It uses `sub`, `email`, `email_verified`, the 2FA signal and `auth_time`, and no name, so users aren't asked to share more than needed. |
+| Scopes | The server requests the scopes `openid email`, plus `offline_access` for [the session check](#the-session-check), nothing more. It uses `sub`, `email`, `email_verified`, the 2FA signal and `auth_time`, and no name, so users aren't asked to share more than needed. |
 | One session per application | When AmCAT and AnnoTinder are hosted together, each application has its own session. They can share one OIDC client (the same client ID and client secret), so that users consent once per host (see [One client per host](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-providers.md#one-client-per-host)). The second login completes without user interaction, while the user is still signed in at the provider. |
-| Own session, sign-out | The application's session is independent of the provider's session: 30 minutes idle, 24 hours at most, configurable. Signing out ends it and the provider's session (see [Sessions and signing out](#sessions-and-signing-out)). |
+| Own session, checked with the provider | The application keeps its own session (30 minutes idle, 24 hours at most, configurable), independent of the provider's sign-in session, and checks it with the provider every 5 minutes while it is used. Signing out ends it, its offline session, and the provider's sign-in session (see [Sessions and signing out](#sessions-and-signing-out)). |
 | Authorization on the server | The server decides what users may do, not the OIDC provider (see [Authorization](#authorization)). |
 | API keys for other clients | Other clients (e.g. R or Python) can only access the backend via [API keys](#api-keys). |
 | Email verification | The server checks the `email_verified` claim, unless `AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION` is set (see [Weaker security](#weaker-security-teaching-and-low-sensitivity-servers)). |
@@ -138,14 +142,13 @@ All software developed by the Societal Analytics Lab follows these rules, to ens
 
 There are three kinds of session, and keeping them apart is what makes signing in and out behave as users expect:
 
-1. **The provider's session** (in Keycloak: the user session): the browser's login at the provider. While it lasts, every application of the realm can sign the user in **without a password**. That is useful for single sign-on (from AmCAT to AnnoTinder in one click), and a risk on a shared computer: someone who signed in to one application and only closed it leaves a login behind for all of them. So our provider keeps it short: 10 minutes without activity, at most 30 minutes.
+1. **The provider's sign-in session** (in Keycloak: the user session): the browser's login at the provider. While it lasts, every application of the realm can sign the user in **without a password**. That is useful for single sign-on (from AmCAT to AnnoTinder in one click), and a risk on a shared computer: someone who signed in to one application and only closed it leaves a login behind for all of them. So our provider keeps it short: 10 minutes without activity, at most 30 minutes.
 2. **The provider's client sessions:** one per application, inside the provider's session. Ordinary refresh tokens belong to them, so they stop working when the provider's session ends, including when the user signs out in *any* application.
 3. **The application's own session:** its session cookie.
 
-**The rule: an application's session must not depend on the provider's session.** Otherwise one application's sign-out, or a short provider session, would end every application's session in the middle of someone's work. So an application either:
+**The rule: an application's session must not depend on the provider's sign-in session.** Otherwise one application's sign-out, or a short sign-in session, would end every application's session in the middle of someone's work. So the application keeps its own session after the login.
 
-* **keeps its own session after the login** (our software: the server uses OIDC once to sign the user in, and needs no refresh token), or
-* **requests `offline_access`**: a refresh token that is independent of the provider's session (it survives a sign-out elsewhere). Tools that keep users signed in with refresh tokens (e.g. oauth2-proxy, by adding `offline_access` to its scopes) do it this way. In our Keycloak, a client gets it only when it asks, with the session limits of its client settings.
+But it must not be invisible to the provider either: users and admins end sessions at the provider (a user signs out a lost laptop in Keycloak's **Device activity**; an admin disables a compromised account), and expect every application to follow. Hence [the session check](#the-session-check), below.
 
 **How long a session lasts:** an idle timeout and an absolute timeout ([OWASP, Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)), within the limits of [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b/session) for logins with a second factor (at most 1 hour of inactivity, at most 24 hours in total):
 
@@ -160,14 +163,33 @@ An application whose use requires more may set more, and documents why: e.g. a n
 
 **Signing out** in an application:
 
-1. ends the application's own session;
+1. ends the application's own session, and revokes its refresh token (the offline session at the provider);
 2. sends the browser to the provider's end-session endpoint, with the ID token of the login (`id_token_hint`, so the server keeps the ID token with the session) and a `post_logout_redirect_uri`. This ends the provider's session, so the next visit to any application asks for the password again.
 
-**Other applications are not affected** by a sign-out: their own sessions continue. Applications don't depend on each other's sign-out, and OIDC's back-channel logout (the provider telling every application to end its session) is not used: it would make them dependent again.
+**Other applications are not affected** by a sign-out: their own sessions (and offline sessions) continue. Applications don't depend on each other's sign-out, and OIDC's back-channel logout (the provider telling every application to end its session at every sign-out) is not used: it would make them dependent again. The session check only follows sessions that were ended deliberately at the provider.
 
-**Locking someone out** (e.g. a compromised account): block them in the applications themselves (e.g. remove their role), and disable them at the provider, so they can't sign in again anywhere. Revoking their offline sessions at the provider ends the sessions of tools that use `offline_access`.
+**Locking someone out** (e.g. a compromised account): **disable them at the provider**: they can't sign in again anywhere, and applications with the session check end their open sessions within 5 minutes. Block them in the applications too where it matters (e.g. remove their role). In Keycloak:
 
-The [lab portal](https://github.com/vu-societal-analytics/deploy-lab-portal) does all of this, and is a short example to follow.
+* Disabling the user, deleting a session on the user's **Sessions** tab, or **Sign out all active sessions** for the realm ends offline sessions.
+* So does the user, in the account console: **Device activity** (one device, or all devices), or changing the password with **Sign out from other devices**.
+* An admin's **Sign out** on the user's page, and a new password set by an admin, only end the sign-in sessions, not the offline sessions.
+
+### The session check
+
+At the login, the server also requests `offline_access`. The provider then keeps an **offline session** for that login: a session of this application alone, which survives the end of the sign-in session and a sign-out in another application, and which the provider lists with the user's sessions (in Keycloak: the user's Device activity, and the Sessions tab for admins). The server keeps the refresh token with its session, on the server only.
+
+1. While the session is used, the server refreshes the token at most every `OIDC_SESSION_CHECK_INTERVAL` (5 minutes), and keeps the new refresh token.
+2. When the provider refuses (`invalid_grant`), the session was ended at the provider: the server ends its own session. So a session ended at the provider ends in the application within 5 minutes of its next use.
+3. When the provider can't be reached (or answers with an error), the session stays, and the server checks again after the interval. A provider outage doesn't sign everyone out.
+4. When the application's own session ends (sign-out, or its time limits), the server revokes the refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)), so the provider's list of sessions stays accurate.
+
+Concurrent requests share one check. The refresh token is a secret: it is not sent to the browser, not logged, and not in backups of the database.
+
+**At the provider,** the offline session of the application's client needs limits at least as long as the application's own (30 minutes idle, 24 hours at most by default; in Keycloak: the client's **Client Offline Session Idle** and **Max**), or the provider ends sessions that are still valid. The application's own limits stay in charge of how long a session lasts; the provider's are an outer bound.
+
+**`OIDC_SESSION_CHECK=false`** turns this off, for providers without `offline_access`: the server doesn't request the scope, and its sessions only end by their own limits or a sign-out in the application. The admin page then shows a [hardening warning](#server-hardening-warnings). Tools that keep users signed in with refresh tokens themselves (e.g. oauth2-proxy, with `offline_access` in its scopes) follow the provider in the same way.
+
+The [lab portal](https://github.com/vu-societal-analytics/deploy-lab-portal) does all of this, including the session check, and is a short example to follow.
 
 ## Authorization
 

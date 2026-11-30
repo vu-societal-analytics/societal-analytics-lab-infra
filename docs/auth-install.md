@@ -4,7 +4,7 @@ Our software doesn't handle passwords or second factors itself: it delegates log
 
 **What the lab uses:** its own Keycloak, for the lab's own servers ([Keycloak](apps.md#keycloak)). It is not a service for other teams' servers, but its setup and realm files ([deploy-keycloak](https://github.com/vu-societal-analytics/deploy-keycloak)) can serve as an example if you decide to run your own Keycloak.
 
-**What the provider must do** ([requirements](auth.md#oidc-provider-requirements)): verify email addresses, support 2FA and signal it to the server, and support step-up (`max_age` and `auth_time`). Which provider fits depends on your institution and on the data on your server:
+**What the provider must do** ([requirements](auth.md#oidc-provider-requirements)): verify email addresses, support 2FA and signal it to the server, and support step-up (`max_age` and `auth_time`). It should also support `offline_access`, so that a session ended at the provider (e.g. a disabled user) also ends on your server ([the session check](auth.md#the-session-check)). Which provider fits depends on your institution and on the data on your server:
 
 1. **Your institution's identity provider,** or another provider that meets the requirements. Required for sensitive research data.
 2. **For teaching and other servers without sensitive data:** a provider that doesn't meet all requirements, with [weaker security settings](#teaching-and-low-sensitivity-servers).
@@ -41,6 +41,7 @@ Both settings show a permanent warning on the admin page. If the server later ge
 * [ ] The provider returns `email_verified: true` for your users.
 * [ ] 2FA is required (or can be requested) for your users, and `OIDC_MFA_CLAIM` matches the provider's signal. (Or, for a teaching server only: `AUTH_INSECURE_DISABLE_2FA=true`.)
 * [ ] Step-up works: a sensitive action (e.g. creating an API key) more than `AUTH_STEP_UP_IDLE` after the login or the last sensitive action, or more than `AUTH_STEP_UP_MAX_AGE` after the login, asks for 2FA again.
+* [ ] The session check works: disabling a test user at the provider signs them out of your server within 5 minutes. (Or, for a provider without `offline_access`: `OIDC_SESSION_CHECK=false`.)
 * [ ] It is clear who handles account recovery for your users (a helpdesk, or your own admin).
 * [ ] The server admin page shows no [hardening warnings](auth.md#server-hardening-warnings), or only the ones you chose deliberately.
 * [ ] If you are moving from another provider: follow the [Migration guide](auth-migration.md).

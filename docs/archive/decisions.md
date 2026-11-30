@@ -36,6 +36,26 @@ Last reviewed: November 2026.
 * **`OIDC_MFA_CLAIM=none`:** reads like a harmless default, not like a deliberate weakening.
 * **A setting that "trusts" the provider's email addresses:** we record `email_verified = false` when the claim is missing, so we don't trust it; we skip the check. Hence a flag of the same kind as the 2FA flag.
 
+### Own sessions, checked with the provider
+
+**Chosen:** our software keeps its own session after the login (with its own time limits), and checks it with the provider: at the login it also requests `offline_access`, and while the session is used it refreshes that token every 5 minutes. When the provider refuses, the session ends ([The session check](../auth.md#the-session-check)). `OIDC_SESSION_CHECK=false` turns it off, for providers without `offline_access`.
+
+**Why:** a session that the provider doesn't know about can't be ended there. Keycloak lists every user's sessions (Device activity, and the admin console), and lets users and admins end them: without the check, that list showed only the short sign-in sessions, and ending a session there, or disabling a user, left the apps' sessions running for up to 24 hours. With the check, Keycloak's offline session *is* the app's session: what Keycloak shows is true, and ending it there works. Our own time limits stay in charge; Keycloak's limits for offline sessions (the same 30 minutes and 24 hours by default) are an outer bound.
+
+**Dropped:**
+
+* **Independent sessions without a check** (the earlier rule): simplest, but a lost laptop or a compromised account could not be signed out, and Keycloak's own pages misled users.
+* **Hiding Device activity** in our account theme: removes the misleading page, but still no way to end a session.
+* **Ordinary refresh tokens:** they end with the provider's sign-in session (30 minutes) and with a sign-out in any app, so every app's session would depend on the others.
+* **Back-channel logout** (the provider tells every app to end its session at every sign-out): makes the apps depend on each other's sign-out, and only covers the short sign-in session.
+* **An automatic fallback** when the provider gives no refresh token: an admin who relies on the check would silently lose it. The login fails with a clear message instead, and turning the check off is a deliberate setting with a [hardening warning](../auth.md#server-hardening-warnings).
+
+### One shared realm for all our apps, not a realm per app
+
+**Chosen:** all our apps are clients of one realm (`idp`): one pool of users, one account per person, with single sign-on between the apps.
+
+**Dropped: a realm per app (or group of apps), each using `idp` as its identity provider** (realm-to-realm brokering). That is the pattern for multi-tenancy, or for apps that need their own local users or very different login rules. For us it would mean a linked copy of every person in every realm (and deleting an account in all of them), two Keycloak sessions per login, much more configuration, and a list of sessions per realm, which doesn't make the sessions any more visible than the session check does.
+
 ### `email_verified` and `has_mfa` in the user table
 
 **Chosen:** the user table records `email_verified` (what the provider sent at the last login: `true`, otherwise `false`; `NULL` for shadow users) next to `has_mfa`. The admin page warns about users with roles and an unverified address; `has_mfa` is shown without a warning, because 2FA is only needed for sensitive actions.
@@ -212,15 +232,15 @@ The cost: lab members have two accounts. `lab` as a login option of `idp` solves
 
 ### The lab portal: our own login for the lab zone, instead of oauth2-proxy
 
-**Chosen:** a small app of our own, the [lab portal](https://github.com/vu-societal-analytics/deploy-lab-portal) (Hono, with Caddy, in one compose project), is the lab login. It is an ordinary OIDC client of the `lab` realm, like AmCAT and AnnoTinder, and:
+**Chosen:** a small app of our own, the [lab portal](https://github.com/vu-societal-analytics/deploy-lab-portal) (Hono, with Caddy, in one compose project), is the lab login. It is an ordinary OIDC client of the `idp` realm, like AmCAT and AnnoTinder, and:
 
 * decides for Caddy who may use which service (forward auth): lab members, lab admins, or anyone, and per service whether a second factor is required;
 * lists the services, takes membership requests, and lets lab admins approve them (with email to the admins: at most one per hour, and a daily reminder while requests are pending);
 * generates Caddy's configuration from `services.yml`.
 
-**Who may do what lives in files on the server** (`services.yml`, `groups.yml` with the admins), changed over SSH. The app itself can only add and remove lab members: someone who takes over an admin's browser session can't open a service to the world, or make someone an admin. Admin changes need a login with a second factor from the last 10 minutes.
+**Who may do what lives in files on the server** (`services.yml`, `admins.yml`), changed over SSH. The app itself can only add and remove lab members: someone who takes over an admin's browser session can't open a service to the world, or make someone an admin. Admin changes need a recent login with a second factor ([sensitive actions](../auth.md#two-factor-authentication-2fa)).
 
-**Why not oauth2-proxy (the earlier setup):** membership requests and an overview of services needed an app anyway, and that app already has the login. oauth2-proxy also has no back-channel logout (signing out in Keycloak didn't end the lab login until its next check), no per-service 2FA requirement, and needed a Caddy snippet per kind of access. The portal does all of it with the standard OIDC flow (PKCE, state, nonce), server-side sessions (only a random token in the cookie), back-channel logout, and a check with Keycloak every 10 minutes.
+**Why not oauth2-proxy (the earlier setup):** membership requests and an overview of services needed an app anyway, and that app already has the login. oauth2-proxy also has no per-service 2FA requirement, and needed a Caddy snippet per kind of access. The portal does all of it with the standard OIDC flow (PKCE, state, nonce), server-side sessions (only a random token in the cookie), and [the session check](../auth.md#the-session-check) every 5 minutes.
 
 **Containers:** the portal runs in a Docker network of its own (read-only, no privileges), with its port published on `127.0.0.1` only: it can't reach the apps on the server's localhost. Caddy runs on the server's network (`network_mode: host`), as it needs to reach those apps.
 

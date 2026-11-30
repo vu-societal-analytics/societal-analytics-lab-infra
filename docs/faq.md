@@ -34,6 +34,10 @@ restic encrypts on the server, before anything leaves it, only stores changes, a
 
 One login service for all our apps, with separate realms (logins) in one installation, a second factor, and the standard (OIDC) that our own software expects ([Authentication standard](auth.md)). It is widely used and maintained, and the lab's admins can reset a member's second factor. We compared others in the archived [Provider comparison](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-providers.md).
 
+## Why does ending a session in Keycloak sign people out of the apps?
+
+Our apps keep their own sessions, but check them with Keycloak every 5 minutes ([the session check](auth.md#the-session-check)). So the sessions Keycloak lists (a user's **Device activity**, an admin's **Sessions** tab) are the apps' real sessions, and ending one there, or disabling a user, signs them out of the app too. Signing out in one app doesn't end the others. All our apps share one realm (one account per person); a realm per app would only add copies of every account ([Decisions](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/decisions.md#one-shared-realm-for-all-our-apps-not-a-realm-per-app)).
+
 ## Why our own lab portal, and not oauth2-proxy?
 
 The lab server needed a start page and a way to handle lab membership anyway, and that app could also do the login, with a few extra features. Who may use which app, and with or without a second factor, is set in a file on the server, which the portal turns into Caddy's configuration. It is a plain OIDC client of Keycloak, like AmCAT and AnnoTinder ([deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal#readme)).

@@ -30,11 +30,11 @@ Everything else (the admin hostname and its IP restriction, the realms, upgrades
 
 ## Lab portal
 
-The start page of the lab server, at `lab.societal-analytics.nl`, and the server's reverse proxy: Caddy, plus a small app that signs people in with Keycloak, handles lab membership (requests, invitations, approval by lab admins), and adds that login to the lab apps that have none. Which apps it serves, and who may use them, is set in `config/services.yml`; the lab admins are managed on its admin page (the first one: `ADMIN_EMAIL` in `.env`). Repository: [deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal) ([compose.yml](https://github.com/vu-societal-analytics/deploy-lab-portal/blob/v0.1.1/compose.yml)).
+The start page of the lab server, at `lab.societal-analytics.nl`, and the server's reverse proxy: Caddy, plus a small app that signs people in with Keycloak, handles lab membership (requests, invitations, approval by lab admins), and adds that login to the lab apps that have none. Which apps it serves, and who may use them, is set in `config/services.yml`; the lab admins are managed on its admin page (the first one: `ADMIN_EMAIL` in `.env`). Repository: [deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal) ([compose.yml](https://github.com/vu-societal-analytics/deploy-lab-portal/blob/v0.2.0/compose.yml)).
 
 ```bash
 sudo -u sal mkdir -p config/caddy caddy data backups
-V=v0.1.1 && R=https://raw.githubusercontent.com/vu-societal-analytics/deploy-lab-portal/$V
+V=v0.2.0 && R=https://raw.githubusercontent.com/vu-societal-analytics/deploy-lab-portal/$V
 sudo -u sal curl -fsSLO $R/compose.yml
 sudo -u sal curl -fsSL -o .env $R/.env.example && sudo -u sal chmod 600 .env
 sudo -u sal curl -fsSL -o config/services.yml $R/config/services.example.yml

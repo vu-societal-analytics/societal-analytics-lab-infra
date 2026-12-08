@@ -30,15 +30,17 @@ Everything else (the admin hostname and its IP restriction, the realms, upgrades
 
 ## Lab portal
 
-The start page of the lab server, at `lab.societal-analytics.nl`, and the server's reverse proxy: Caddy, plus a small app that signs people in with Keycloak, handles lab membership (requests, invitations, approval by lab admins), and adds that login to the lab apps that have none. Which apps it serves, and who may use them, is set in `config/services.yml`; the lab admins in `config/admins.yml`. Repository: [deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal) ([compose.yml](https://github.com/vu-societal-analytics/deploy-lab-portal/blob/v0.1.0/compose.yml)).
+The start page of the lab server, at `lab.societal-analytics.nl`, and the server's reverse proxy: Caddy, plus a small app that signs people in with Keycloak, handles lab membership (requests, invitations, approval by lab admins), and adds that login to the lab apps that have none. Which apps it serves, and who may use them, is set in `config/services.yml`; the lab admins in `config/admins.yml`. Repository: [deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal) ([compose.yml](https://github.com/vu-societal-analytics/deploy-lab-portal/blob/v0.1.1/compose.yml)).
 
 ```bash
-mkdir -p config caddy && V=v0.1.0 && R=https://raw.githubusercontent.com/vu-societal-analytics/deploy-lab-portal/$V
-curl -fsSLO $R/compose.yml
-curl -fsSL -o .env $R/.env.example && chmod 600 .env                 # then fill it in
-curl -fsSL -o config/services.yml $R/config/services.example.yml
-curl -fsSL -o config/admins.yml $R/config/admins.example.yml
-mkdir -p data backups && sudo chown 1000:1000 data backups caddy
+sudo -u sal mkdir config caddy data backups
+V=v0.1.1 && R=https://raw.githubusercontent.com/vu-societal-analytics/deploy-lab-portal/$V
+sudo -u sal curl -fsSLO $R/compose.yml
+sudo -u sal curl -fsSL -o .env $R/.env.example && sudo -u sal chmod 600 .env
+sudo -u sal curl -fsSL -o config/services.yml $R/config/services.example.yml
+sudo -u sal curl -fsSL -o config/admins.yml $R/config/admins.example.yml
+echo "APP_USER=$(id -u sal):$(id -g sal)"     # put this line in .env, and fill in the rest
+sudoedit -u sal .env
 sudo docker compose pull && sudo docker compose up -d
 ```
 
@@ -113,7 +115,7 @@ R=https://vu-societal-analytics.github.io/societal-analytics-lab-infra/apps/elas
 curl -fsSLO $R/compose.yml
 curl -fsSL -o .env $R/env.example && chmod 600 .env                  # then fill it in
 echo 'vm.max_map_count=1048576' | sudo tee /etc/sysctl.d/99-elasticsearch.conf && sudo sysctl --system
-mkdir -p backups && sudo chown 1000:1000 backups
+mkdir -p backups && sudo chown 1000:1000 backups   # ==TODO: run as sal (APP_USER): the image's own user 1000 for now==
 sudo docker compose up -d
 ```
 

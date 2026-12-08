@@ -14,6 +14,8 @@ Both are defensible: by the Linux conventions, `/opt` is for added software and 
 
 So that the apps' files belong to neither a person nor root. Files owned by a personal account break when that person leaves; files owned by root can only be changed with full root rights, and every mistake runs as root. With one system account without a login, every admin works on every app the same way (`sudo -u sal`, `sudoedit -u sal`), and the secrets in `.env` are readable only by `sal`. You could use root instead; we prefer not to.
 
+The app containers run as `sal` too. A container only knows users by number, so it gets `sal`'s number (`APP_USER` in `.env`): otherwise it would write as the image's own user, often 1000, which on the server may be a person's account ([Pitfalls](docker.md#pitfalls)).
+
 ## Why Docker with `sudo`, and not the `docker` group?
 
 Anyone who can run Docker can mount the whole disk into a container, so the `docker` group is root access without a password and without logging. `sudo` asks, and logs.

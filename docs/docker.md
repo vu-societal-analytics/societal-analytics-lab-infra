@@ -26,8 +26,9 @@ services:
     networks: [default, db]
     depends_on:
       db: { condition: service_healthy }
-    # Isolation: no root, no extra privileges, no writes outside its volumes
-    user: "1000:1000"
+    # Isolation: no root, no extra privileges, no writes outside its volumes. It runs as sal (by number,
+    # APP_USER in .env, e.g. 999:999), so what it writes in ./data belongs to sal (see below)
+    user: "${APP_USER:?set APP_USER in .env: id -u sal; id -g sal}"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -133,6 +134,7 @@ In short:
 | Ports only on `127.0.0.1` | Only the reverse proxy on this server reaches the app ([Pitfalls](#pitfalls)) |
 | An `internal` network for the database | The database can't be reached by other containers, and can't reach the internet |
 | `user`, `read_only`, `cap_drop`, `no-new-privileges` | A compromised app can't gain rights or change its own files. Use them where the image allows it: official database images need their default capabilities to start |
+| `user` is `sal`'s number (`APP_USER`) | The files the app writes in `./data` belong to `sal`, like the rest of `/opt/<app>` (see [Pitfalls](#pitfalls)) |
 | `mem_limit`, log rotation | One app can't take the server's memory or disk |
 | `./data` for files to keep, `./backups` for dumps, named volumes for the rest | Our backup of `/opt` contains exactly what's needed to restore the app ([Setting up a server](server-setup.md#backups)) |
 | `configs:` with `content:` | Small config files live in the compose file itself: one file to download and to read |
@@ -187,5 +189,6 @@ An older dump: restore it from the nightly backup first ([deploy-backup](https:/
 * **`network_mode: host`** puts a container on the server's own network: it reaches everything on `127.0.0.1`, including the other apps. Never for apps. The one exception is the reverse proxy, which reaches all apps anyway (Caddy in an app's compose file, and the [lab portal](apps.md#lab-portal)'s Caddy).
 * **The `docker` group is root access:** anyone who can run Docker can mount the whole disk into a container. Use `sudo`, and don't add anyone (or `sal`) to the group.
 * **Missing folders for bind mounts** (`./data`) are created by Docker, owned by root: create them as `sal` first.
+* **Containers know users only by number.** A container that writes to `./data` writes as a number, e.g. 1000, the default user of many images (`node`, `elasticsearch`). On the server, that number may belong to a person's account, which then owns the app's files. So run app containers as `sal`'s number (`user: "${APP_USER}"`, with `APP_USER=999:999` in `.env`, from `id -u sal; id -g sal`), never a number from an image. `ls -n` shows the numbers.
 * **`docker compose down -v`** and `docker volume prune` delete the volumes, with the database. Only when removing an app.
 * **Containers also bypass outgoing firewall rules:** a container can connect anywhere on the internet. Put databases on an `internal` network.

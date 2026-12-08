@@ -31,13 +31,14 @@ This statement does **not** apply to AmCAT or AnnoTinder servers that are hosted
 
 | Data | Source | Purpose |
 | --- | --- | --- |
-| Email address, and whether it is verified | The login provider (OIDC) | Identifying users, and assigning access rights. (Our own servers don't receive your name from the login service; other services only if they ask for it, and you allow it on the consent screen.) |
+| Email address, and whether it is verified | The login provider (OIDC) | Identifying users, and assigning access rights |
+| Name | The login provider (OIDC), with your consent on the consent screen | Showing who is who, e.g. to admins (never for access rights) |
 | Login identifier (`iss` + `sub`) | The login provider (OIDC) | Recognizing returning users |
 | Whether two-factor authentication was used, and when the user last logged in | The login provider (OIDC) | Protecting sensitive actions |
 | Roles and access rights | Assigned by project admins | Deciding who may access what |
 | Security logs (e.g. IP address, browser, actions, timestamps) | Our servers | Security, rate limiting, and investigating incidents |
 | API keys (stored hashed) | Created by the user | Access from R or Python clients |
-| Optional profile details | Provided by the user at registration | ==TODO: which details, if any== |
+| Institution and department (optional) | Provided by you, on the membership request form and your profile page of the lab portal | Shown to the lab admins, so they know who you are. You can change or empty them on your profile page at any time. |
 
 We do not receive or store your password or second factor: these stay with the login provider.
 

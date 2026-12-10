@@ -72,6 +72,10 @@ Account recovery (e.g. a lost phone) is the responsibility of the OIDC provider.
 
 Users manage their account at the provider, never in our software: changing their password, setting up a second factor, signing out other devices. So the server always shows an **Account settings** link (to `OIDC_ACCOUNT_URL`) while someone is signed in, and links to it where it is needed: when a sensitive action needs a second factor the user hasn't set up yet, and when their email address isn't verified.
 
+Where the provider's account page supports a link back to the app, the app passes it (in Keycloak: `referrer=<client ID>&referrer_uri=<a redirect URI of the client>`; Keycloak only shows "Back to <app>" for an address the client may redirect to, so the app accepts a visit to that address without a sign-in and sends it on to its start page).
+
+A second factor added at the provider counts from the next sign-in: the claim (`OIDC_MFA_CLAIM`) describes how the user signed in, not what their account has. So where the app asks for a second factor, it offers one fresh sign-in with it (step-up, `max_age=0`), which updates the current session; users never have to sign out and in again.
+
 Users must be able to set up their second factor themselves: a server that requires 2FA but can only say "contact a helpdesk to add one" is not usable. Hence the requirement above: without `OIDC_ACCOUNT_URL`, the server refuses to start, unless `AUTH_INSECURE_DISABLE_2FA` is set. Our software never builds its own account page: that would need admin rights at the provider, and passwords and second factors are the provider's job.
 
 ## Weaker security: teaching and low-sensitivity servers

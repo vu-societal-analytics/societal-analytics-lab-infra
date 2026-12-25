@@ -58,6 +58,8 @@ By default, the provider must meet the first three requirements, and should meet
 
 ## Two-factor authentication (2FA)
 
+A second factor is optional for signing in, and recommended to everyone: the app says so, and makes setting it up as easy as possible (see [Account settings](#account-settings)). An app or service can make it mandatory. Email, Google and GitHub each count as one factor, whatever the user has set up there.
+
 For sensitive actions (e.g. creating API keys, changing roles) our servers require a recent 2FA login (step-up authentication), in a window like GitHub's "sudo mode": the login is at most `AUTH_STEP_UP_MAX_AGE` old (1 hour), and at most `AUTH_STEP_UP_IDLE` (15 minutes) has passed since that login or the last sensitive action. Each sensitive action renews that 15 minutes, so a batch of admin work needs one login, not one per change. ([OWASP's verification standard](https://owasp.org/www-project-application-security-verification-standard/) requires a recent login or re-authentication before sensitive actions, without prescribing a window; 15 minutes is OWASP's idle timeout for high-value applications, at the strict end.)
 
 1. The server checks `OIDC_MFA_CLAIM` and `auth_time` in the ID token of the session's login, and when the last sensitive action was.
@@ -71,6 +73,8 @@ Account recovery (e.g. a lost phone) is the responsibility of the OIDC provider.
 ### Account settings
 
 Users manage their account at the provider, never in our software: changing their password, setting up a second factor, signing out other devices. So the server always shows an **Account settings** link (to `OIDC_ACCOUNT_URL`) while someone is signed in, and links to it where it is needed: when a sensitive action needs a second factor the user hasn't set up yet, and when their email address isn't verified.
+
+Where the provider can open the page for setting up one kind of second factor directly, the app links to that, with a button per method, because an account page is hard to find your way in. In Keycloak: a login request with `kc_action=CONFIGURE_TOTP` (authenticator app) or `kc_action=webauthn-register-passwordless` (passkey), which returns to the app with `kc_action_status`.
 
 Where the provider's account page supports a link back to the app, the app passes it (in Keycloak: `referrer=<client ID>&referrer_uri=<a redirect URI of the client>`; Keycloak only shows "Back to <app>" for an address the client may redirect to, so the app accepts a visit to that address without a sign-in and sends it on to its start page).
 
@@ -112,7 +116,7 @@ AUTH_INSECURE_DISABLE_EMAIL_VERIFICATION=true
 
 Every client other than the browser accesses the backend with an API key: scripts (R, Python) and AI assistants (through MCP). It is one kind of key, managed by the application, not by the OIDC provider, so users manage the keys for R and for an assistant in the same way.
 
-* **Created with step-up:** only in a session that passed step-up authentication. A user creates a key for a script in the web client. An assistant gets one through an OAuth flow: it sends the user to the server's consent page, the user signs in (as usual, with step-up) and approves, and the assistant receives an API key.
+* **Created with step-up:** only in a session that passed step-up authentication. An application whose keys only give access to services without sensitive data may ask for a recent login without a second factor: the [lab portal](apps.md#lab-portal) does this, so that students can start quickly. A key then doesn't work for a service that requires a second factor. A user creates a key for a script in the web client. An assistant gets one through an OAuth flow: it sends the user to the server's consent page, the user signs in (as usual, with step-up) and approves, and the assistant receives an API key.
 * **Limited scope:** a key always has a limited scope. Keys for assistants only get scopes from a separate group of assistant (MCP) scopes.
 * **Lifetime:** the application's choice. No refresh tokens: when a key expires, the user creates a new one, or connects the assistant again.
 * **Managed on the sessions page:** users see their keys there (what for, when created, last used) and revoke them. Admins can revoke all keys of a user.
@@ -147,7 +151,7 @@ All software developed by the Societal Analytics Lab follows these rules, to ens
 | --- | --- |
 | Same origin | The server and web client are always hosted on the same domain. |
 | Server-side OIDC flow | The server initiates and completes the OIDC flow with the trusted provider (`OIDC_HOST`), and sets a signed, http-only session cookie. |
-| Scopes | The server requests the scopes `openid email profile`, plus `offline_access` for [the session check](#the-session-check), nothing more. It uses `sub`, `email`, `email_verified`, the name (`name`, for display only), the 2FA signal and `auth_time`. |
+| Scopes | The server requests the scopes `openid email profile`, and `offline_access` in a second, silent request for [the session check](#the-session-check), nothing more. It uses `sub`, `email`, `email_verified`, the name (`name`, for display only), the 2FA signal and `auth_time`. |
 | One session per application | When AmCAT and AnnoTinder are hosted together, each application has its own session. They can share one OIDC client (the same client ID and client secret), so that users consent once per host (see [One client per host](https://github.com/vu-societal-analytics/societal-analytics-lab-infra/blob/main/docs/archive/auth-providers.md#one-client-per-host)). The second login completes without user interaction, while the user is still signed in at the provider. |
 | Own session, checked with the provider | The application keeps its own session (30 minutes idle, 24 hours at most, configurable), independent of the provider's sign-in session, and checks it with the provider every 5 minutes while it is used. Signing out ends it, its offline session, and the provider's sign-in session (see [Sessions and signing out](#sessions-and-signing-out)). |
 | Account settings | While someone is signed in, the server shows an **Account settings** link to `OIDC_ACCOUNT_URL`, and links to it where a second factor or a verified email address is needed (see [Account settings](#account-settings)). |
@@ -198,16 +202,16 @@ An application whose use requires more may set more, and documents why: e.g. a n
 
 ### The session check
 
-At the login, the server also requests `offline_access`. The provider then keeps an **offline session** for that login: a session of this application alone, which survives the end of the sign-in session and a sign-out in another application, and which the provider lists with the user's sessions (in Keycloak: the user's Device activity, and the Sessions tab for admins). The server keeps the refresh token with its session, on the server only.
+Right after the login, the server requests `offline_access`, in a second request without a page (`prompt=none`; when the provider answers `login_required`, once more with the login page). **Not in the login itself:** Keycloak then keeps no sign-in session in the browser, so single sign-on is lost and every other application asks for the password again. The two requests must return the same `sub`; the 2FA signal and `auth_time` come from the first. The provider then keeps an **offline session** for that login: a session of this application alone, which survives the end of the sign-in session and a sign-out in another application, and which the provider lists with the user's sessions (in Keycloak: the user's Device activity, and the Sessions tab for admins). The server keeps the refresh token with its session, on the server only.
 
 1. While the session is used, the server refreshes the token at most every `OIDC_SESSION_CHECK_INTERVAL` (5 minutes), and keeps the new refresh token. It also takes the current email address, its verification and the name from the new ID token (e.g. after the user changed their address in the account settings).
 2. When the provider refuses (`invalid_grant`), the session was ended at the provider: the server ends its own session. So a session ended at the provider ends in the application within 5 minutes of its next use.
 3. When the provider can't be reached (or answers with an error), the session stays, and the server checks again after the interval. A provider outage doesn't sign everyone out.
-4. When the application's own session ends (sign-out, or its time limits), the server revokes the refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)), so the provider's list of sessions stays accurate.
+4. When the user signs out, or an admin locks them out, the server revokes the refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)). **Not when a session expires or is replaced by a new login:** in Keycloak, revoking one offline token also ends the browser's sign-in session it came from, and the application's other sessions from that sign-in, so people have to sign in again for no reason. The provider removes an unused offline session after its own limit.
 
 Concurrent requests share one check. The refresh token stays on the server: never sent to the browser, never logged. It is only usable together with the client secret (a confidential client), and at most as long as the provider's offline session (by default 24 hours). Encrypt it at rest with the server's secret when the database can leak separately from that secret (e.g. a database server, or database dumps).
 
-**At the provider,** the offline session of the application's client needs limits at least as long as the application's own (30 minutes idle, 24 hours at most by default; in Keycloak: the client's **Client Offline Session Idle** and **Max**), or the provider ends sessions that are still valid. The application's own limits stay in charge of how long a session lasts; the provider's are an outer bound.
+**At the provider,** the offline session of the application's client needs an idle limit of at least the application's own plus `OIDC_SESSION_CHECK_INTERVAL`, because the provider only sees the checks (30 + 5 minutes by default: use 40), and a maximum of at least the application's own (24 hours by default; in Keycloak: the client's **Client Offline Session Idle** and **Max**), or the provider ends sessions that are still valid. The application's own limits stay in charge of how long a session lasts; the provider's are an outer bound.
 
 **`OIDC_SESSION_CHECK=false`** turns this off, for providers without `offline_access`: the server doesn't request the scope, and its sessions only end by their own limits or a sign-out in the application. The admin page then shows a [hardening warning](#server-hardening-warnings). Tools that keep users signed in with refresh tokens themselves (e.g. oauth2-proxy, with `offline_access` in its scopes) follow the provider in the same way.
 

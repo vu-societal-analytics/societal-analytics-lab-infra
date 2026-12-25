@@ -5,7 +5,7 @@ The apps we host, and how we run each one. All follow [Setting up a server](serv
 | App | What | For | Login | Data, and how long it is kept |
 | --- | --- | --- | --- | --- |
 | [Keycloak](#keycloak) | The login service | Everyone with an account | — | Accounts, until deleted |
-| [Lab portal](#lab-portal) | The lab's start page, membership, and the login for lab apps without one | Lab members | Keycloak | Members, membership requests, a log of admin actions |
+| [Lab portal](#lab-portal) | The lab's start page, membership, and the login and API keys for lab apps without their own | Everyone (the overview), students, lab members | Keycloak | Members and students, membership requests, API keys (hashed), usage counts, a log of admin actions |
 | [Whisper](#whisper) | Transcription of audio | Lab members | Lab portal | Audio and transcripts, ==TODO: deleted after N days== |
 | [Scriptorium](#scriptorium) | ==TODO== | Lab members | ==TODO== | ==TODO== |
 | [AmCAT](#amcat) | Storing, managing and sharing research data | Researchers, also outside the lab | Its own, through Keycloak | Research data, until the project deletes it |
@@ -30,7 +30,7 @@ Everything else (the admin hostname and its IP restriction, the realms, upgrades
 
 ## Lab portal
 
-The start page of the lab server, at `lab.societal-analytics.nl`, and the server's reverse proxy: Caddy, plus a small app that signs people in with Keycloak, handles lab membership (requests, invitations, approval by lab admins), and adds that login to the lab apps that have none. Which apps it serves, and who may use them, is set in `config/services.yml`; the lab admins are managed on its admin page (the first one: `ADMIN_EMAIL` in `.env`). Repository: [deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal) ([compose.yml](https://github.com/vu-societal-analytics/deploy-lab-portal/blob/v0.2.0/compose.yml)).
+The start page of the lab server, at `lab.societal-analytics.nl`, and the server's reverse proxy: Caddy, plus a small app that signs people in with Keycloak, handles who belongs to the lab, as lab member or as student (requests, invitations, approval by lab admins), and adds that login to the lab apps that have none. Everyone can see which services there are; most need signing in. Which apps it serves, and who may use them, is set in `config/services.yml`; the lab admins are managed on its admin page (the first one: `ADMIN_EMAIL` in `.env`). Repository: [deploy-lab-portal](https://github.com/vu-societal-analytics/deploy-lab-portal) ([compose.yml](https://github.com/vu-societal-analytics/deploy-lab-portal/blob/v0.2.0/compose.yml)).
 
 ```bash
 sudo -u sal mkdir -p config/caddy caddy data backups
@@ -51,13 +51,23 @@ services:
     name: Whisper
     description: Transcription of audio
     upstream: 127.0.0.1:9000     # the port the app publishes on 127.0.0.1
-    access: members              # members, admins, or public (an app with its own login)
-    mfa: required                # only with a second factor
+    access: members              # students (and lab members), members, admins, or public (an app with its own login)
+    mfa: required                # only with a second factor; optional (default): recommended
     max_upload: 2.5GB
     timeout: 3000s
     # session_idle: 8h           # own session limits instead of 30m / 24h, e.g. for a notebook server
                                  # (then also the client's offline session limits in Keycloak: see the README)
+
+  decide:                        # a model on this server, for scripts with an API key
+    name: Decision model
+    description: Classifies texts
+    upstream: 127.0.0.1:8100     # the port the model server publishes on 127.0.0.1
+    access: students
+    web: false                   # only an API, no website
+    api: [/v1/systemone]         # the paths that API keys work for
 ```
+
+**API keys and rate limits** (after v0.2.0): people make a key on the portal, for the services that list paths under `api`. The portal checks the key and counts the requests per person, per minute and per day; the service itself needs no keys, but must only listen on `127.0.0.1`. Students and lab members have their own default limits, and an admin can give someone a larger plan ([README](https://github.com/vu-societal-analytics/deploy-lab-portal#api-keys-and-plans)).
 
 ## Whisper
 

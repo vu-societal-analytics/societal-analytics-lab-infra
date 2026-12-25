@@ -38,6 +38,8 @@ This statement does **not** apply to AmCAT or AnnoTinder servers that are hosted
 | Roles and access rights | Assigned by project admins | Deciding who may access what |
 | Security logs (e.g. IP address, browser, actions, timestamps) | Our servers | Security, rate limiting, and investigating incidents |
 | API keys (stored hashed) | Created by the user | Access from R or Python clients |
+| How many requests you make with your API keys, per service and per day (not what is in them) | Our servers | Rate limits, and seeing how much the services are used. Lab admins can see it. |
+| For students: your course, and until when you have access | Entered by a lab admin | Giving access for the duration of a course |
 | Institution and department (optional) | Provided by you, on the membership request form and your profile page of the lab portal | Shown to the lab admins, so they know who you are. You can change or empty them on your profile page at any time. |
 
 We do not receive or store your password or second factor: these stay with the login provider.
@@ -81,6 +83,7 @@ We do not sell personal data, and do not share it for advertising. ==TODO: confi
 | --- | --- |
 | Account data | As long as the account is active, and ==TODO: period== after the last login |
 | Security logs | ==TODO: period (e.g. 6 or 12 months)== |
+| Number of requests with API keys (lab portal) | 90 days |
 | Research data | As agreed with the research project |
 | Whisper and Ollama inputs and outputs | Deleted automatically after the period in [Apps](../apps.md) (==TODO: the periods==), and not in the lab's own backups |
 | Backups | The lab's own encrypted backups: up to 6 months, so data deleted from a service can remain there until they expire; data with a short retention (e.g. uploaded audio and transcripts) is not in them. The server backups of VU IT: ==TODO: their retention period==. |

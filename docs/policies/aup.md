@@ -29,7 +29,7 @@ The services are provided for research and education. Use them only for these pu
 * Using the services for anything illegal, or in violation of the rights of others.
 * Trying to access data, accounts or systems that you have not been given access to.
 * Circumventing or testing security measures without permission from the lab.
-* Disrupting the services, or using them in a way that prevents others from using them (e.g. excessive automated requests).
+* Disrupting the services, or using them in a way that prevents others from using them (e.g. excessive automated requests, or using several accounts to get around a rate limit).
 * Using the shared GPU services (Whisper, Ollama) for purposes unrelated to research or education. ==TODO: fair use limits, if any.==
 
 ## Logging and monitoring
